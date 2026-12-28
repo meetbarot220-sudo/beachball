@@ -29,15 +29,26 @@
   let scoredTimer = 0;
   let nextServer = 1;
 
+  const joystickBase = document.getElementById('joystickBase');
+  const joystickKnob = document.getElementById('joystickKnob');
+
   // Input state (human Player 1 only; CPU controls Player 2)
   const keys = new Set();
   const jumpQueue = { 1: false };
   const hitQueue = { 1: false };
 
-  // Multi-touch pointer tracking per button so simultaneous Left/Right + Jump + Hit work effortlessly
+  // 360° analog virtual joystick state (bottom-left)
+  const joystickState = {
+    pointerId: null,
+    originX: 0,
+    originY: 0,
+    maxDist: 28,
+    mx: 0,
+    my: 0,
+  };
+
+  // Multi-touch pointer tracking per action button (Jump, Hit)
   const activePointers = {
-    left: new Set(),
-    right: new Set(),
     jump: new Set(),
     hit: new Set(),
   };
@@ -60,7 +71,7 @@
   window.addEventListener('resize', resizeLayout);
   window.addEventListener('orientationchange', () => setTimeout(resizeLayout, 120));
 
-  // ---------- Desktop Controls (A/Left, D/Right, Space=Jump, J=Hit) ----------
+  // ---------- Desktop Controls (W/A/S/D move, Space=Jump, J=Hit) ----------
   const preventKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
   window.addEventListener('keydown', (e) => {
@@ -79,7 +90,16 @@
     keys.delete(e.code);
   });
 
+  function resetJoystick() {
+    joystickState.pointerId = null;
+    joystickState.mx = 0;
+    joystickState.my = 0;
+    if (joystickBase) joystickBase.classList.remove('active');
+    if (joystickKnob) joystickKnob.style.transform = 'translate(0px, 0px)';
+  }
+
   function clearAllTouch() {
+    resetJoystick();
     Object.keys(activePointers).forEach((action) => {
       activePointers[action].clear();
     });
@@ -91,8 +111,60 @@
     clearAllTouch();
   });
 
-  // ---------- Multi-Touch Circular Buttons (Left, Right, Jump, Hit) ----------
+  // ---------- 360° Virtual Joystick + Multi-Touch Action Buttons (Jump, Hit) ----------
   function setupTouchControls() {
+    if (joystickBase && joystickKnob) {
+      const updateJoystick = (clientX, clientY) => {
+        let dx = clientX - joystickState.originX;
+        let dy = clientY - joystickState.originY;
+        const dist = Math.hypot(dx, dy);
+        const maxDist = joystickState.maxDist;
+        if (dist > maxDist && dist > 0) {
+          dx = (dx / dist) * maxDist;
+          dy = (dy / dist) * maxDist;
+        }
+        // Small deadzone to prevent jitter near center while keeping full analog range
+        const norm = Math.min(1, dist / maxDist);
+        if (norm < 0.06) {
+          joystickState.mx = 0;
+          joystickState.my = 0;
+        } else {
+          joystickState.mx = dx / maxDist;
+          joystickState.my = dy / maxDist;
+        }
+        joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      };
+
+      joystickBase.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sound.unlock();
+        if (joystickState.pointerId !== null) return;
+        const rect = joystickBase.getBoundingClientRect();
+        joystickState.pointerId = e.pointerId;
+        joystickState.originX = rect.left + rect.width / 2;
+        joystickState.originY = rect.top + rect.height / 2;
+        joystickState.maxDist = Math.max(18, (rect.width - joystickKnob.offsetWidth) / 2);
+        joystickBase.classList.add('active');
+        try { joystickBase.setPointerCapture(e.pointerId); } catch (_) {}
+        updateJoystick(e.clientX, e.clientY);
+      });
+
+      joystickBase.addEventListener('pointermove', (e) => {
+        if (joystickState.pointerId !== e.pointerId) return;
+        e.preventDefault();
+        updateJoystick(e.clientX, e.clientY);
+      });
+
+      const releaseJoystick = (e) => {
+        if (joystickState.pointerId !== e.pointerId) return;
+        resetJoystick();
+      };
+
+      joystickBase.addEventListener('pointerup', releaseJoystick);
+      joystickBase.addEventListener('pointercancel', releaseJoystick);
+      joystickBase.addEventListener('lostpointercapture', releaseJoystick);
+    }
+
     document.querySelectorAll('.circle-btn').forEach((btn) => {
       const action = btn.dataset.action;
 
@@ -121,16 +193,19 @@
   }
 
   function readInputP1() {
-    let mx = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft') || activePointers.left.size > 0) mx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight') || activePointers.right.size > 0) mx += 1;
+    let mx = joystickState.mx;
+    let my = joystickState.my;
+    if (keys.has('KeyA')) mx -= 1;
+    if (keys.has('KeyD')) mx += 1;
+    if (keys.has('KeyW')) my -= 1;
+    if (keys.has('KeyS')) my += 1;
 
     const jumpPressed = jumpQueue[1];
     const hitPressed = hitQueue[1];
     jumpQueue[1] = false;
     hitQueue[1] = false;
 
-    return { mx, my: 0, jumpPressed, hitPressed };
+    return { mx, my, jumpPressed, hitPressed };
   }
 
   // ---------- UI Helpers ----------

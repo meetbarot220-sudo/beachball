@@ -49,7 +49,7 @@
       <aside class="key-hint" aria-hidden="true">
         <div class="hint-card p1-hint">
           <div class="hint-title">CONTROLS</div>
-          <div class="hint-keys"><kbd>A</kbd><kbd>←</kbd> <kbd>D</kbd><kbd>→</kbd></div>
+          <div class="hint-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
           <div class="hint-action"><kbd>SPACE</kbd> JUMP</div>
           <div class="hint-action"><kbd>J</kbd> HIT</div>
         </div>
@@ -70,19 +70,11 @@
       </div>
     </main>
 
-    <!-- Player Mobile Touch Controls — large, circular, translucent, outside court -->
+    <!-- Player Mobile Touch Controls — 360° joystick (left) + Jump/Hit buttons (right), outside court -->
     <div id="touchBottom" class="touch-zone touch-bottom" aria-label="Touch controls">
-      <div class="touch-group move-group">
-        <button type="button" class="circle-btn move-btn" id="btnLeft" data-action="left" aria-label="Move left">
-          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="15 18 9 12 15 6"></polyline>
-          </svg>
-        </button>
-        <button type="button" class="circle-btn move-btn" id="btnRight" data-action="right" aria-label="Move right">
-          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6"></polyline>
-          </svg>
-        </button>
+      <div class="joystick-base" id="joystickBase" aria-label="Movement joystick">
+        <div class="joystick-guide" aria-hidden="true"></div>
+        <div class="joystick-knob" id="joystickKnob" aria-hidden="true"></div>
       </div>
 
       <div class="touch-group act-group">

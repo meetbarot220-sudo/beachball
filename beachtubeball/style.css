@@ -321,9 +321,51 @@ body.show-touch .touch-zone {
   transition: transform 0.06s ease, background 0.08s ease, border-color 0.08s ease;
 }
 
-.move-btn {
+.joystick-base {
+  position: relative;
+  width: 102px;
+  height: 102px;
+  border-radius: 50%;
   background: rgba(20, 40, 28, 0.34);
-  border-color: rgba(255, 255, 255, 0.65);
+  border: 3px solid rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24), inset 0 2px 6px rgba(0, 0, 0, 0.2);
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.joystick-guide {
+  position: absolute;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.joystick-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(155, 218, 255, 0.92), rgba(40, 158, 255, 0.8));
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 0.08s ease-out, filter 0.08s ease;
+}
+
+.joystick-base.active .joystick-knob {
+  transition: none;
+  filter: brightness(1.1);
+}
+
+.joystick-base.active {
+  border-color: #ffffff;
 }
 
 .jump-btn {
@@ -411,6 +453,18 @@ body.show-touch .touch-zone {
   .touch-group {
     gap: 8px;
   }
+  .joystick-base {
+    width: 82px;
+    height: 82px;
+  }
+  .joystick-guide {
+    width: 54px;
+    height: 54px;
+  }
+  .joystick-knob {
+    width: 36px;
+    height: 36px;
+  }
   .circle-btn {
     width: 60px;
     height: 60px;
@@ -425,6 +479,18 @@ body.show-touch .touch-zone {
 
 /* Compact touch sizing on shorter phones */
 @media (max-height: 700px) and (min-width: 361px) {
+  .joystick-base {
+    width: 88px;
+    height: 88px;
+  }
+  .joystick-guide {
+    width: 58px;
+    height: 58px;
+  }
+  .joystick-knob {
+    width: 38px;
+    height: 38px;
+  }
   .circle-btn {
     width: 64px;
     height: 64px;
