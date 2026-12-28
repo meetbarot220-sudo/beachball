@@ -1,4 +1,4 @@
-/* Main Game Controller: fixed-dt loop, simultaneous keyboard + multi-touch, UI state */
+/* Main Game Controller: 1P vs CPU, auto-start 3-2-1 countdown, fixed-dt loop, keyboard + multi-touch */
 (function () {
   const WIN_SCORE = 5;
   const FIXED_DT = 1 / 120; // crisp deterministic physics step
@@ -9,51 +9,44 @@
   const scoreP2El = document.getElementById('scoreP2');
   const pillP1 = document.getElementById('scorePillP1');
   const pillP2 = document.getElementById('scorePillP2');
-  const startOverlay = document.getElementById('startOverlay');
   const winOverlay = document.getElementById('winOverlay');
   const winTitle = document.getElementById('winTitle');
   const winBadge = document.getElementById('winBadge');
   const finalScore = document.getElementById('finalScore');
   const countdownOverlay = document.getElementById('countdownOverlay');
   const countdownText = document.getElementById('countdownText');
-  const playBtn = document.getElementById('playBtn');
-  const rematchBtn = document.getElementById('rematchBtn');
-  const restartHudBtn = document.getElementById('restartHudBtn');
   const muteBtn = document.getElementById('muteBtn');
   const soundOnIcon = document.getElementById('soundOnIcon');
   const soundOffIcon = document.getElementById('soundOffIcon');
-  const mode2pBtn = document.getElementById('mode2pBtn');
-  const modeCpuBtn = document.getElementById('modeCpuBtn');
-  const touchTop = document.getElementById('touchTop');
 
   const sound = new window.SoundEngine();
   const world = window.GamePhysics.createGameWorld(WIN_SCORE);
   const renderer = new window.GameRenderer(canvas, world.constants);
 
-  let mode = '2p'; // '2p' | 'cpu'
-  let state = 'menu'; // 'menu' | 'countdown' | 'playing' | 'scored' | 'gameover'
+  let state = 'countdown'; // 'countdown' | 'playing' | 'scored' | 'gameover'
   let countdownTimer = 0;
   let lastCountdownLabel = '';
   let scoredTimer = 0;
   let nextServer = 1;
 
-  // Input state
+  // Input state (human Player 1 only; CPU controls Player 2)
   const keys = new Set();
-  const actionPressedQueue = { 1: false, 2: false };
+  const jumpQueue = { 1: false };
+  const hitQueue = { 1: false };
 
-  const touchState = {
-    1: { mx: 0, my: 0, padId: null, padOriginX: 0, padOriginY: 0, btnId: null },
-    2: { mx: 0, my: 0, padId: null, padOriginX: 0, padOriginY: 0, btnId: null },
+  // Multi-touch pointer tracking per button so simultaneous Left/Right + Jump + Hit work effortlessly
+  const activePointers = {
+    left: new Set(),
+    right: new Set(),
+    jump: new Set(),
+    hit: new Set(),
   };
 
-  // Detect touch device or narrow portrait phone layout
   function updateTouchVisibility() {
     const isCoarse = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
     const isNarrow = window.innerWidth <= 560 && window.innerHeight >= 600;
-    const show = isCoarse || isNarrow || 'ontouchstart' in window && window.innerWidth <= 760;
+    const show = isCoarse || isNarrow || ('ontouchstart' in window && window.innerWidth <= 760);
     document.body.classList.toggle('show-touch', show);
-    document.body.classList.toggle('mode-cpu', mode === 'cpu');
-    touchTop.classList.toggle('hidden-for-cpu', mode === 'cpu');
   }
 
   function resizeLayout() {
@@ -67,7 +60,7 @@
   window.addEventListener('resize', resizeLayout);
   window.addEventListener('orientationchange', () => setTimeout(resizeLayout, 120));
 
-  // ---------- Keyboard Controls ----------
+  // ---------- Desktop Controls (A/Left, D/Right, Space=Jump, J=Hit) ----------
   const preventKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
   window.addEventListener('keydown', (e) => {
@@ -76,21 +69,8 @@
       e.preventDefault();
     }
     if (!e.repeat) {
-      if (e.code === 'Space') actionPressedQueue[1] = true;
-      if (e.code === 'Enter') {
-        if (state === 'menu') {
-          startMatch();
-          return;
-        }
-        if (state === 'gameover') {
-          startMatch();
-          return;
-        }
-        if (mode === '2p') actionPressedQueue[2] = true;
-      }
-      if (e.code === 'KeyR' && (state === 'gameover' || state === 'playing' || state === 'scored')) {
-        startMatch();
-      }
+      if (e.code === 'Space') jumpQueue[1] = true;
+      if (e.code === 'KeyJ') hitQueue[1] = true;
     }
     keys.add(e.code);
   }, { passive: false });
@@ -99,131 +79,58 @@
     keys.delete(e.code);
   });
 
-  window.addEventListener('blur', () => {
-    keys.clear();
-    resetTouchPlayer(1);
-    resetTouchPlayer(2);
-  });
-
-  // ---------- Multi-Touch Virtual Pads & Buttons ----------
-  function resetTouchPlayer(pid) {
-    const t = touchState[pid];
-    t.mx = 0;
-    t.my = 0;
-    t.padId = null;
-    t.btnId = null;
-    const knob = document.getElementById(pid === 1 ? 'knobP1' : 'knobP2');
-    if (knob) knob.style.transform = 'translate(0px, 0px)';
-    const btn = document.querySelector(`.action-btn[data-player="${pid}"]`);
-    if (btn) btn.classList.remove('pressed');
+  function clearAllTouch() {
+    Object.keys(activePointers).forEach((action) => {
+      activePointers[action].clear();
+    });
+    document.querySelectorAll('.circle-btn').forEach((btn) => btn.classList.remove('pressed'));
   }
 
+  window.addEventListener('blur', () => {
+    keys.clear();
+    clearAllTouch();
+  });
+
+  // ---------- Multi-Touch Circular Buttons (Left, Right, Jump, Hit) ----------
   function setupTouchControls() {
-    document.querySelectorAll('.touch-pad').forEach((pad) => {
-      const pid = Number(pad.dataset.player);
-      const knob = document.getElementById(pid === 1 ? 'knobP1' : 'knobP2');
-      const maxDist = 28;
-
-      const updateKnob = (clientX, clientY) => {
-        const t = touchState[pid];
-        let dx = clientX - t.padOriginX;
-        let dy = clientY - t.padOriginY;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxDist) {
-          dx = (dx / dist) * maxDist;
-          dy = (dy / dist) * maxDist;
-        }
-        t.mx = dx / maxDist;
-        t.my = dy / maxDist;
-        knob.style.transform = `translate(${dx}px, ${dy}px)`;
-      };
-
-      pad.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        sound.unlock();
-        if (mode === 'cpu' && pid === 2) return;
-        const t = touchState[pid];
-        if (t.padId !== null) return;
-        t.padId = e.pointerId;
-        const rect = pad.getBoundingClientRect();
-        t.padOriginX = rect.left + rect.width / 2;
-        t.padOriginY = rect.top + rect.height / 2;
-        pad.setPointerCapture(e.pointerId);
-        updateKnob(e.clientX, e.clientY);
-      });
-
-      pad.addEventListener('pointermove', (e) => {
-        const t = touchState[pid];
-        if (t.padId !== e.pointerId) return;
-        e.preventDefault();
-        updateKnob(e.clientX, e.clientY);
-      });
-
-      const release = (e) => {
-        const t = touchState[pid];
-        if (t.padId !== e.pointerId) return;
-        t.padId = null;
-        t.mx = 0;
-        t.my = 0;
-        knob.style.transform = 'translate(0px, 0px)';
-      };
-
-      pad.addEventListener('pointerup', release);
-      pad.addEventListener('pointercancel', release);
-    });
-
-    document.querySelectorAll('.action-btn').forEach((btn) => {
-      const pid = Number(btn.dataset.player);
+    document.querySelectorAll('.circle-btn').forEach((btn) => {
+      const action = btn.dataset.action;
 
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         sound.unlock();
-        if (mode === 'cpu' && pid === 2) return;
-        const t = touchState[pid];
-        t.btnId = e.pointerId;
+        activePointers[action].add(e.pointerId);
         btn.classList.add('pressed');
-        btn.setPointerCapture(e.pointerId);
-        actionPressedQueue[pid] = true;
+        try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+
+        if (action === 'jump') jumpQueue[1] = true;
+        if (action === 'hit') hitQueue[1] = true;
       });
 
       const release = (e) => {
-        const t = touchState[pid];
-        if (t.btnId !== e.pointerId) return;
-        t.btnId = null;
-        btn.classList.remove('pressed');
+        activePointers[action].delete(e.pointerId);
+        if (activePointers[action].size === 0) {
+          btn.classList.remove('pressed');
+        }
       };
 
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', release);
     });
   }
 
   function readInputP1() {
-    let mx = touchState[1].mx;
-    let my = touchState[1].my;
-    if (keys.has('KeyA')) mx -= 1;
-    if (keys.has('KeyD')) mx += 1;
-    if (keys.has('KeyW')) my -= 1;
-    if (keys.has('KeyS')) my += 1;
-    const actionPressed = actionPressedQueue[1];
-    actionPressedQueue[1] = false;
-    return { mx, my, actionPressed };
-  }
+    let mx = 0;
+    if (keys.has('KeyA') || keys.has('ArrowLeft') || activePointers.left.size > 0) mx -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight') || activePointers.right.size > 0) mx += 1;
 
-  function readInputP2() {
-    if (mode === 'cpu') {
-      actionPressedQueue[2] = false;
-      return window.GamePhysics.updateAI(world, FIXED_DT);
-    }
-    let mx = touchState[2].mx;
-    let my = touchState[2].my;
-    if (keys.has('ArrowLeft')) mx -= 1;
-    if (keys.has('ArrowRight')) mx += 1;
-    if (keys.has('ArrowUp')) my -= 1;
-    if (keys.has('ArrowDown')) my += 1;
-    const actionPressed = actionPressedQueue[2];
-    actionPressedQueue[2] = false;
-    return { mx, my, actionPressed };
+    const jumpPressed = jumpQueue[1];
+    const hitPressed = hitQueue[1];
+    jumpQueue[1] = false;
+    hitQueue[1] = false;
+
+    return { mx, my: 0, jumpPressed, hitPressed };
   }
 
   // ---------- UI Helpers ----------
@@ -261,33 +168,15 @@
     window.GamePhysics.resetPositionsForRound(world, serverId);
     countdownTimer = 2.6; // 3 -> 2 -> 1 -> GO!
     lastCountdownLabel = '';
-    actionPressedQueue[1] = false;
-    actionPressedQueue[2] = false;
+    jumpQueue[1] = false;
+    hitQueue[1] = false;
     syncHud();
-  }
-
-  function startMatch() {
-    sound.unlock();
-    world.scores[1] = 0;
-    world.scores[2] = 0;
-    world.ripples = [];
-    world.particles = [];
-    world.stars = [];
-    world.popups = [];
-    nextServer = 1;
-    startOverlay.classList.add('hidden');
-    winOverlay.classList.add('hidden');
-    updateTouchVisibility();
-    resizeLayout();
-    beginCountdown(nextServer);
   }
 
   function finishMatch(winnerId) {
     state = 'gameover';
     countdownOverlay.classList.add('hidden');
-    winTitle.textContent = winnerId === 1
-      ? 'PLAYER 1 WINS!'
-      : (mode === 'cpu' ? 'CPU WINS!' : 'PLAYER 2 WINS!');
+    winTitle.textContent = winnerId === 1 ? 'YOU WIN!' : 'CPU WINS!';
     winBadge.className = `trophy-icon ${winnerId === 1 ? 'p1' : 'p2'}`;
     finalScore.textContent = `${world.scores[1]} – ${world.scores[2]}`;
     winOverlay.classList.remove('hidden');
@@ -307,34 +196,11 @@
     }
   }
 
-  // ---------- Buttons ----------
-  playBtn.addEventListener('click', startMatch);
-  rematchBtn.addEventListener('click', startMatch);
-  restartHudBtn.addEventListener('click', () => {
-    sound.unlock();
-    startMatch();
-  });
-
+  // ---------- Sound Toggle ----------
   muteBtn.addEventListener('click', () => {
     const muted = sound.toggleMute();
     soundOnIcon.style.display = muted ? 'none' : 'block';
     soundOffIcon.style.display = muted ? 'block' : 'none';
-  });
-
-  mode2pBtn.addEventListener('click', () => {
-    mode = '2p';
-    mode2pBtn.classList.add('active');
-    modeCpuBtn.classList.remove('active');
-    updateTouchVisibility();
-    resizeLayout();
-  });
-
-  modeCpuBtn.addEventListener('click', () => {
-    mode = 'cpu';
-    modeCpuBtn.classList.add('active');
-    mode2pBtn.classList.remove('active');
-    updateTouchVisibility();
-    resizeLayout();
   });
 
   // ---------- Fixed-Timestep Game Loop ----------
@@ -348,13 +214,10 @@
     accumulator += frameDt;
 
     while (accumulator >= FIXED_DT) {
-      if (state === 'menu') {
-        window.GamePhysics.stepIdleDemo(world, FIXED_DT);
-      } else if (state === 'countdown') {
+      if (state === 'countdown') {
         countdownTimer -= FIXED_DT;
         window.GamePhysics.updateVisualEffects(world, FIXED_DT);
 
-        // Allow light pre-round floating ball drop feeling
         world.ball.angle += FIXED_DT * 1.2;
 
         if (countdownTimer > 1.95) {
@@ -368,23 +231,17 @@
         } else {
           countdownOverlay.classList.add('hidden');
           state = 'playing';
-          // Small gentle drop pop on GO!
           world.ball.vz = 120;
         }
       } else if (state === 'playing') {
         const inp1 = readInputP1();
-        const inp2 = readInputP2();
+        const inp2 = window.GamePhysics.updateAI(world, FIXED_DT);
         const scorer = window.GamePhysics.stepPlaying(world, inp1, inp2, FIXED_DT);
         if (scorer) {
           nextServer = scorer;
           syncHud(scorer);
-          if (world.scores[scorer] >= world.winScore) {
-            state = 'scored';
-            scoredTimer = 1.1;
-          } else {
-            state = 'scored';
-            scoredTimer = 1.15;
-          }
+          state = 'scored';
+          scoredTimer = world.scores[scorer] >= world.winScore ? 1.1 : 1.15;
         }
       } else if (state === 'scored') {
         scoredTimer -= FIXED_DT;
@@ -410,9 +267,9 @@
     requestAnimationFrame(frame);
   }
 
-  // Init
+  // Auto-start immediately with 3-2-1 countdown (no main menu!)
   setupTouchControls();
-  syncHud();
   resizeLayout();
+  beginCountdown(nextServer);
   requestAnimationFrame(frame);
 })();

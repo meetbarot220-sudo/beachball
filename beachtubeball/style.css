@@ -248,6 +248,7 @@ html, body {
   font-size: 11px;
   font-weight: 800;
   opacity: 0.95;
+  margin-top: 4px;
 }
 
 kbd {
@@ -277,119 +278,100 @@ kbd {
   position: relative;
   z-index: 20;
   width: 100%;
-  max-width: 460px;
-  padding: 6px 18px;
+  max-width: 480px;
+  padding: 6px 14px calc(env(safe-area-inset-bottom, 0px) + 12px);
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   flex-shrink: 0;
   pointer-events: auto;
-}
-
-.touch-top {
-  padding-top: 2px;
-  padding-bottom: 4px;
-}
-
-.touch-bottom {
-  padding-top: 4px;
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
 }
 
 body.show-touch .touch-zone {
   display: flex;
 }
 
-.touch-pad {
-  position: relative;
-  width: 96px;
-  height: 96px;
+.touch-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.circle-btn {
+  width: 74px;
+  height: 74px;
   border-radius: 50%;
-  background: rgba(20, 20, 20, 0.24);
-  border: 4px solid var(--ink);
-  box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.22), 0 4px 0 var(--shadow);
-  display: grid;
-  place-items: center;
-  touch-action: none;
-}
-
-.pad-ring {
-  position: absolute;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  border: 2.5px dashed rgba(255, 255, 255, 0.38);
-  pointer-events: none;
-}
-
-.pad-knob {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 3.5px solid var(--ink);
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
-  pointer-events: none;
-  transition: transform 0.05s linear;
-}
-
-.p1-pad .pad-knob {
-  background: radial-gradient(circle at 35% 30%, var(--p1-light), var(--p1));
-}
-
-.p2-pad .pad-knob {
-  background: radial-gradient(circle at 35% 30%, var(--p2-light), var(--p2));
-}
-
-.action-btn {
-  width: 88px;
-  height: 88px;
-  border-radius: 50%;
-  border: 4.5px solid var(--ink);
+  border: 3px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #ffffff;
   font-family: inherit;
-  font-size: 18px;
   font-weight: 900;
-  letter-spacing: 1px;
-  color: var(--white);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-  box-shadow: 0 6px 0 var(--ink), 0 9px 0 var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
   cursor: pointer;
   touch-action: none;
-  transition: transform 0.06s ease, box-shadow 0.06s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.28);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.32);
+  transition: transform 0.06s ease, background 0.08s ease, border-color 0.08s ease;
 }
 
-.p1-btn {
-  background: radial-gradient(circle at 35% 28%, var(--p1-light), var(--p1) 68%, var(--p1-dark));
+.move-btn {
+  background: rgba(20, 40, 28, 0.34);
+  border-color: rgba(255, 255, 255, 0.65);
 }
 
-.p2-btn {
-  background: radial-gradient(circle at 35% 28%, var(--p2-light), var(--p2) 68%, var(--p2-dark));
+.jump-btn {
+  background: rgba(255, 214, 64, 0.32);
+  border-color: rgba(255, 236, 130, 0.85);
 }
 
-.p2-btn span {
-  display: inline-block;
-  transform: rotate(180deg);
+.hit-btn {
+  background: rgba(40, 158, 255, 0.38);
+  border-color: rgba(155, 216, 255, 0.9);
 }
 
-.p2-btn.pressed {
-  transform: translateY(4px);
-  box-shadow: 0 2px 0 var(--ink), 0 3px 0 var(--shadow);
+.btn-sub-icon {
+  font-size: 13px;
+  line-height: 1;
 }
 
-.p1-btn.pressed {
-  transform: translateY(4px);
-  box-shadow: 0 2px 0 var(--ink), 0 3px 0 var(--shadow);
+.btn-label {
+  font-size: 13px;
+  letter-spacing: 0.7px;
+  line-height: 1;
 }
 
-/* Hide P2 touch zone cleanly in VS CPU mode so court expands & centers */
-.touch-top.hidden-for-cpu {
-  display: none !important;
+.hit-btn .btn-label {
+  font-size: 16px;
 }
 
-/* Hide P2 desktop key hint card when P2 is CPU */
-body.mode-cpu .p2-hint {
-  display: none;
+.circle-btn.pressed {
+  transform: scale(0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
-/* Ultra-narrow screens (< 360px) keep scoreboard unclipped */
+.move-btn.pressed {
+  background: rgba(255, 255, 255, 0.44);
+  border-color: #ffffff;
+}
+
+.jump-btn.pressed {
+  background: rgba(255, 224, 71, 0.66);
+  border-color: #ffffff;
+}
+
+.hit-btn.pressed {
+  background: rgba(40, 158, 255, 0.72);
+  border-color: #ffffff;
+}
+
+/* Ultra-narrow screens (< 360px) keep scoreboard & buttons unclipped */
 @media (max-width: 360px) {
   #hud {
     padding: calc(env(safe-area-inset-top, 0px) + 6px) 6px 4px;
@@ -423,14 +405,30 @@ body.mode-cpu .p2-hint {
     height: 28px;
     border-width: 2.5px;
   }
+  .touch-zone {
+    padding: 4px 10px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  }
+  .touch-group {
+    gap: 8px;
+  }
+  .circle-btn {
+    width: 60px;
+    height: 60px;
+  }
+  .hit-btn .btn-label {
+    font-size: 14px;
+  }
+  .btn-label {
+    font-size: 11px;
+  }
 }
 
 /* Compact touch sizing on shorter phones */
-@media (max-height: 700px) {
-  .touch-pad { width: 82px; height: 82px; }
-  .pad-ring { width: 56px; height: 56px; }
-  .pad-knob { width: 38px; height: 38px; }
-  .action-btn { width: 76px; height: 76px; font-size: 16px; }
+@media (max-height: 700px) and (min-width: 361px) {
+  .circle-btn {
+    width: 64px;
+    height: 64px;
+  }
 }
 
 /* ---------- Countdown Overlay ---------- */
@@ -636,10 +634,10 @@ body.mode-cpu .p2-hint {
 }
 
 .final-score {
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 900;
   color: var(--ink);
-  margin-bottom: 16px;
+  margin-bottom: 4px;
   letter-spacing: 2px;
 }
 

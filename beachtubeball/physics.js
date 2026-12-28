@@ -18,9 +18,10 @@
   const ORB_R = 9.5;
 
   const GRAVITY = 700;
-  const PLAYER_GRAVITY = 1120;
-  const PLAYER_JUMP_VZ = 365;
+  const PLAYER_GRAVITY = 1080;
+  const PLAYER_JUMP_VZ = 390;
   const PLAYER_MAX_SPEED = 315;
+  const CPU_MAX_SPEED = 268; // balanced, slightly slower than player so CPU is beatable
   const PLAYER_ACCEL = 2500;
   const PLAYER_DECEL = 2100;
 
@@ -125,7 +126,9 @@
         targetY: COURT_T + 66,
         reactTimer: 0,
         errorOffset: 0,
-        actionDelay: 0,
+        jumpDelay: 0,
+        hitDelay: 0,
+        orbDelay: 0,
       },
       events: [],
     };
@@ -152,7 +155,7 @@
 
     const b = world.ball;
     b.x = WORLD_W / 2;
-    b.y = serverId === 1 ? MID_Y + 74 : MID_Y - 74;
+    b.y = serverId === 1 ? COURT_B - 122 : COURT_T + 122;
     b.z = 72;
     b.vx = 0;
     b.vy = 0;
@@ -224,41 +227,44 @@
     }
   }
 
-  function triggerPlayerAction(world, p, inputDirX) {
+  function triggerPlayerJump(world, p) {
+    // Only allow jumping from the ground (prevents infinite jumping!)
+    if (p.z > 0.5 || p.vz > 0) return false;
+    p.vz = PLAYER_JUMP_VZ;
+    p.squashX = 0.76;
+    p.squashY = 1.26;
+    addRipple(world, p.x, p.y, 42, 'rgba(255,255,255,0.48)', 2.6);
+    emit(world, 'jump', { player: p.id });
+    return true;
+  }
+
+  function triggerPlayerHit(world, p, inputDirX) {
     const isP1 = p.id === 1;
     const b = world.ball;
     p.swingTimer = 0.22;
 
-    // Jump if grounded
-    if (p.z <= 1) {
-      p.vz = PLAYER_JUMP_VZ;
-      p.squashX = 0.78;
-      p.squashY = 1.24;
-      addRipple(world, p.x, p.y, 40, 'rgba(255,255,255,0.45)', 2.5);
-      emit(world, 'jump', { player: p.id });
-    }
-
-    // Check melee volleyball strike range
+    // Check melee volleyball strike range (works both grounded and airborne!)
     const dx = b.x - p.x;
     const dy = b.y - p.y;
     const dist = Math.hypot(dx, dy);
-    const strikeRange = PLAYER_R + BALL_R + 52;
-    const canReachHeight = b.z <= p.z + 115;
+    const strikeRange = PLAYER_R + BALL_R + 54;
+    const canReachHeight = b.z <= p.z + 125;
 
     if (dist <= strikeRange && canReachHeight && p.hitCooldown <= 0) {
       // Strong directional spike toward opponent's checkered band!
+      const isAirborne = p.z > 14;
       const targetBandY = isP1 ? COURT_T - 20 : COURT_B + 20;
-      const aimXOffset = (inputDirX * 145) + (b.x - p.x) * 1.45;
+      const aimXOffset = (inputDirX * 155) + (b.x - p.x) * 1.45;
       const targetX = clamp(p.x + aimXOffset, COURT_L + 34, COURT_R - 34);
       const aimX = targetX - b.x;
       const aimY = targetBandY - b.y;
       const aimLen = Math.hypot(aimX, aimY) || 1;
-      const power = p.z > 14 ? 570 : 500;
+      const power = isAirborne ? 590 : 500;
 
       b.vx = (aimX / aimLen) * power;
       b.vy = (aimY / aimLen) * power;
-      b.vz = p.z > 18 ? 165 : 270;
-      b.spin = (b.vx >= 0 ? 1 : -1) * 9.5;
+      b.vz = isAirborne ? 155 : 275;
+      b.spin = (b.vx >= 0 ? 1 : -1) * (isAirborne ? 11 : 9.2);
       b.lastHitter = p.id;
       b.rallyActive = true;
       b.bounceCount = 0;
@@ -273,21 +279,21 @@
       }
 
       p.hitCooldown = 0.14;
-      p.squashX = 1.28;
-      p.squashY = 0.76;
-      world.hitstopTimer = 0.032;
-      world.shakeTimer = 0.11;
-      world.shakeMag = 4.5;
+      p.squashX = isAirborne ? 1.32 : 1.26;
+      p.squashY = isAirborne ? 0.72 : 0.78;
+      world.hitstopTimer = isAirborne ? 0.04 : 0.03;
+      world.shakeTimer = isAirborne ? 0.13 : 0.10;
+      world.shakeMag = isAirborne ? 5.2 : 4.0;
 
       const color = isP1 ? '#45b6ff' : '#ff6868';
-      addRipple(world, b.x, b.y, 64, '#ffffff', 4.5);
-      addParticles(world, b.x, b.y, 10, color, 110, 270, 4, 8);
+      addRipple(world, b.x, b.y, isAirborne ? 72 : 62, '#ffffff', 4.5);
+      addParticles(world, b.x, b.y, isAirborne ? 13 : 10, color, 110, 280, 4, 8);
       addParticles(world, b.x, b.y, 5, '#ffffff', 90, 220, 3, 6);
       emit(world, 'hit', { spike: true, player: p.id });
       return;
     }
 
-    // Out of spike range -> fire a splash volley orb (nod to reference video!)
+    // Out of spike range -> fire a splash volley orb (preserves reference video mechanic!)
     if (p.orbCooldown <= 0) {
       p.orbCooldown = ORB_COOLDOWN;
       p.chargeFlash = 0.25;
@@ -316,34 +322,73 @@
     }
   }
 
+  function predictBallLandingX(ball, targetY) {
+    // Predict horizontal intercept position with wall bounces when ball heads toward CPU side
+    let simX = ball.x;
+    let simY = ball.y;
+    let simVx = ball.vx;
+    let simVy = ball.vy;
+    const dt = 0.025;
+    const minX = COURT_L + BALL_R;
+    const maxX = COURT_R - BALL_R;
+
+    for (let i = 0; i < 42; i++) {
+      simX += simVx * dt;
+      simY += simVy * dt;
+      if (simX < minX) {
+        simX = minX + (minX - simX);
+        simVx = Math.abs(simVx) * WALL_BOUNCE;
+      } else if (simX > maxX) {
+        simX = maxX - (simX - maxX);
+        simVx = -Math.abs(simVx) * WALL_BOUNCE;
+      }
+      if (simVy < 0 && simY <= targetY) {
+        break;
+      }
+      if (simVy >= 0 && i >= 12) {
+        break;
+      }
+    }
+    return clamp(simX, minX, maxX);
+  }
+
   function updateAI(world, dt) {
     const ai = world.ai;
     const p2 = world.players[2];
     const b = world.ball;
 
     ai.reactTimer -= dt;
-    ai.actionDelay -= dt;
+    ai.jumpDelay -= dt;
+    ai.hitDelay -= dt;
+    ai.orbDelay -= dt;
 
+    // Realistic human-like reaction time (not instantaneous tracking!)
     if (ai.reactTimer <= 0) {
-      ai.reactTimer = 0.08 + Math.random() * 0.08;
-      // Predict where ball will be briefly ahead
-      let predX = b.x + b.vx * 0.22;
-      if (predX < COURT_L + BALL_R) predX = COURT_L + BALL_R + (COURT_L + BALL_R - predX);
-      if (predX > COURT_R - BALL_R) predX = COURT_R - BALL_R - (predX - (COURT_R - BALL_R));
-
-      // Slight human-like offset so CPU is fun and beatable
-      ai.errorOffset = (Math.random() - 0.5) * 26;
-      ai.targetX = clamp(predX + ai.errorOffset, p2.minX, p2.maxX);
+      ai.reactTimer = 0.12 + Math.random() * 0.11;
+      const interceptY = COURT_T + 74;
 
       if (!b.rallyActive && world.serving === 2) {
-        ai.targetX = b.x;
+        ai.targetX = clamp(b.x, p2.minX, p2.maxX);
         ai.targetY = clamp(b.y - 34, p2.minY, p2.maxY);
-      } else if (b.y < MID_Y + 40) {
-        // Move to intercept smoothly without crowding mid-line too hard
-        ai.targetY = clamp(Math.min(b.y - 26, MID_Y - 52), p2.minY, p2.maxY);
+        ai.errorOffset = 0;
+      } else if (b.vy < -25 || b.y < MID_Y + 25) {
+        // Predict where the incoming ball will arrive on CPU's half
+        const predictedX = predictBallLandingX(b, Math.min(b.y, interceptY + 24));
+        // Balanced inaccuracy so CPU misses tight angled spikes sometimes
+        ai.errorOffset = (Math.random() - 0.5) * 34;
+        ai.targetX = clamp(predictedX + ai.errorOffset, p2.minX, p2.maxX);
+
+        // Step up slightly for slower/shorter lobs, drop back for fast spikes
+        const fastIncoming = b.vy < -320;
+        const desiredY = fastIncoming
+          ? COURT_T + 50
+          : clamp(Math.min(b.y - 26, MID_Y - 58), COURT_T + 46, p2.maxY);
+        ai.targetY = desiredY;
       } else {
-        // Defend home position near top edge
-        ai.targetY = COURT_T + 60;
+        // Drift back toward center-top defensive stance while ball is on player's side
+        const driftX = (WORLD_W / 2) * 0.58 + b.x * 0.42;
+        ai.targetX = clamp(driftX + (Math.random() - 0.5) * 20, p2.minX, p2.maxX);
+        ai.targetY = COURT_T + 66;
       }
     }
 
@@ -352,28 +397,40 @@
     const len = Math.hypot(dx, dy);
     let moveX = 0;
     let moveY = 0;
-    if (len > 10) {
-      moveX = clamp(dx / 38, -1, 1);
-      moveY = clamp(dy / 38, -1, 1);
+    if (len > 12) {
+      moveX = clamp(dx / 42, -1, 1);
+      moveY = clamp(dy / 42, -1, 1);
     }
 
-    let action = false;
+    let jumpPressed = false;
+    let hitPressed = false;
     const ballDist = Math.hypot(b.x - p2.x, b.y - p2.y);
 
-    if (ai.actionDelay <= 0) {
-      if (!b.rallyActive && world.serving === 2 && ballDist < PLAYER_R + BALL_R + 48) {
-        action = true;
-        ai.actionDelay = 0.48;
-      } else if (b.y < MID_Y + 20 && ballDist < PLAYER_R + BALL_R + 42 && b.vy <= 120) {
-        action = true;
-        ai.actionDelay = 0.42;
-      } else if (b.y > MID_Y + 10 && Math.abs(b.x - p2.x) < 42 && p2.orbCooldown <= 0 && Math.random() < 0.04) {
-        action = true;
-        ai.actionDelay = 0.7;
+    // CPU jumps when ball approaches high in the air on its side
+    if (ai.jumpDelay <= 0 && p2.z <= 0.5) {
+      const incomingHigh = b.y < MID_Y + 10 && b.vy <= 40 && b.z > 54 && ballDist < PLAYER_R + BALL_R + 72;
+      if (incomingHigh && Math.random() < 0.72) {
+        jumpPressed = true;
+        ai.jumpDelay = 0.75 + Math.random() * 0.45;
       }
     }
 
-    return { mx: moveX, my: moveY, actionPressed: action };
+    // CPU hits when serving or when ball enters strike range
+    if (ai.hitDelay <= 0) {
+      if (!b.rallyActive && world.serving === 2 && ballDist < PLAYER_R + BALL_R + 48) {
+        hitPressed = true;
+        ai.hitDelay = 0.5 + Math.random() * 0.25;
+      } else if (b.y < MID_Y + 28 && ballDist < PLAYER_R + BALL_R + 46 && b.z <= p2.z + 115 && b.vy <= 140) {
+        hitPressed = true;
+        ai.hitDelay = 0.36 + Math.random() * 0.22;
+      } else if (ai.orbDelay <= 0 && b.y > MID_Y + 20 && Math.abs(b.x - p2.x) < 38 && p2.orbCooldown <= 0 && Math.random() < 0.03) {
+        hitPressed = true;
+        ai.orbDelay = 1.4 + Math.random() * 0.8;
+        ai.hitDelay = 0.45;
+      }
+    }
+
+    return { mx: moveX, my: moveY, jumpPressed, hitPressed };
   }
 
   function stepPlayer(world, p, input, dt) {
@@ -382,8 +439,8 @@
     if (p.swingTimer > 0) p.swingTimer = Math.max(0, p.swingTimer - dt);
     if (p.chargeFlash > 0) p.chargeFlash = Math.max(0, p.chargeFlash - dt);
 
-    // Input buffer for super responsive hitting
-    if (input.actionPressed) {
+    // Input buffer for super responsive hitting (support both separate jump/hit and legacy actionPressed)
+    if (input.hitPressed || input.actionPressed) {
       p.swingQueued = 0.12;
     } else if (p.swingQueued > 0) {
       p.swingQueued = Math.max(0, p.swingQueued - dt);
@@ -397,9 +454,10 @@
       my /= mag;
     }
 
-    // Smooth acceleration & snappy stopping
-    const targetVx = mx * PLAYER_MAX_SPEED;
-    const targetVy = my * PLAYER_MAX_SPEED;
+    // Smooth acceleration & snappy stopping (CPU slightly slower for fair balance)
+    const maxSpd = p.id === 2 ? CPU_MAX_SPEED : PLAYER_MAX_SPEED;
+    const targetVx = mx * maxSpd;
+    const targetVy = my * maxSpd;
     const accel = mag > 0.05 ? PLAYER_ACCEL : PLAYER_DECEL;
 
     const dvx = targetVx - p.vx;
@@ -431,6 +489,11 @@
       p.walkPhase += dt * 1.4;
     }
 
+    // Dedicated jump input (grounded only — prevents infinite jumping)
+    if (input.jumpPressed) {
+      triggerPlayerJump(world, p);
+    }
+
     // Jump / Z height physics
     if (p.z > 0 || p.vz > 0) {
       p.vz -= PLAYER_GRAVITY * dt;
@@ -453,10 +516,10 @@
     const targetFacing = Math.atan2(world.ball.y - p.y, world.ball.x - p.x);
     p.facing = lerpAngle(p.facing, targetFacing, Math.min(1, dt * 14));
 
-    // Consume buffered jump/hit action
+    // Consume buffered hit action (works both grounded and airborne!)
     if (p.swingQueued > 0) {
       p.swingQueued = 0;
-      triggerPlayerAction(world, p, mx);
+      triggerPlayerHit(world, p, mx);
     }
   }
 
@@ -517,7 +580,7 @@
     if (p.hitCooldown > 0) return;
 
     // Height check: allow hits when ball isn't wildly far above player's jump
-    if (b.z > p.z + 92) return;
+    if (b.z > p.z + 96) return;
 
     const dx = b.x - p.x;
     const dy = b.y - p.y;
